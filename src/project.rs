@@ -2809,6 +2809,11 @@ fn print_next(step: &NextStep) {
     if let Some(note) = &step.note {
         say!("       {note}");
     }
+    if step.command.contains("--wait-rows") {
+        say!(
+            "       (eta: seconds to a minute on a healthy RPC; if the first row has not landed after 300s, `--wait-rows` exits 11 and the nest keeps running)"
+        );
+    }
 }
 
 /// The next step for a nest already on disk (`schema`, `init --from`, `--from-subgraph`), which has

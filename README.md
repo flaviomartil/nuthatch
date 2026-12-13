@@ -50,6 +50,12 @@ nuthatch dev --detach --wait-rows --backfill 300
 nuthatch sql "SELECT count(*) FROM weth__transfer"
 ```
 
+**How long it takes (measured 13 December 2026, nuthatch 5.25.1, empty `HOME`, one Linux machine with a
+warm network, not a fresh VM):** install 2.0 s, `init` 2.4 s, `dev --detach --wait-rows --backfill 300` 0.8 s,
+`sql` under 0.1 s: 5.2 s end to end. Your time depends on your link and on the bundled public RPCs; `init`
+prints an ETA, and `--wait-rows` gives up after 300 s (exit 11, the nest keeps running). One run, so treat
+it as a floor, not a promise.
+
 `dev --detach` runs in the background and returns once the first row is indexed, so the query works in
 the same terminal. `sql` asks the running instance on `127.0.0.1:8288`; if `dev` was started with
 `--listen 127.0.0.1:8299` (because 8288 is taken), add `--url http://127.0.0.1:8299` to `sql` and `mcp`.
