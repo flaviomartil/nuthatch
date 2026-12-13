@@ -29,6 +29,7 @@ function publishedPkg(sums) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuthatch-npm-pkg-"));
   fs.mkdirSync(path.join(dir, "bin"));
   fs.copyFileSync(path.join(PKG, "bin", "nuthatch.js"), path.join(dir, "bin", "nuthatch.js"));
+  fs.copyFileSync(path.join(PKG, "bin", "pm-export.js"), path.join(dir, "bin", "pm-export.js"));
   fs.copyFileSync(path.join(PKG, "package.json"), path.join(dir, "package.json"));
   if (sums !== null) {
     fs.writeFileSync(path.join(dir, "checksums.json"), typeof sums === "string" ? sums : JSON.stringify(sums));
@@ -178,3 +179,60 @@ for (const [name, sums] of [
     assert.deepEqual(cachedBinaries(cache), []);
   });
 }
+
+// A stand-in export host: <host>/<slug>/manifest.json and the segments beside it.
+function exportHost(files, manifestOf) {
+  const hits = [];
+  const server = http.createServer((req, res) => {
+    hits.push(req.url);
+    const m = req.url.match(/^\/demo-market\/(.+)$/);
+    if (m && m[1] === "manifest.json") return void res.writeHead(200).end(JSON.stringify(manifestOf(files)));
+    if (m && files[m[1]]) return void res.writeHead(200).end(files[m[1]]);
+    res.writeHead(404).end();
+  });
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve({ server, hits, url: `http://127.0.0.1:${server.address().port}` }));
+  });
+}
+
+const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
+const goodManifest = (files) => ({
+  segments: Object.entries(files).map(([name, b]) => ({ name, sha256: sha(b), rows: 5 })),
+});
+
+test("pm export downloads, verifies, prints rows, sample queries and the feedback line, with no binary", async (t) => {
+  const files = { "a.parquet": Buffer.from("alpha"), "b.parquet": Buffer.from("beta") };
+  const { server, url } = await exportHost(files, goodManifest);
+  t.after(() => server.close());
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "nuthatch-pm-"));
+  const cache = path.join(cwd, "cache");
+  const r = await run(publishedPkg(null), { NUTHATCH_PM_HOST: url, NUTHATCH_NPM_CACHE: cache }, ["pm", "export", "demo-market", "--out", path.join(cwd, "out")]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(fs.readFileSync(path.join(cwd, "out", "a.parquet"), "utf8"), "alpha");
+  assert.match(r.stdout, /Rows: 10/);
+  assert.match(r.stdout, /1\. SELECT count\(\*\) FROM read_parquet/);
+  assert.match(r.stdout, /Feedback:/);
+  assert.equal(fs.existsSync(cache), false, "no binary was downloaded");
+});
+
+test("pm export refuses a segment whose sha256 differs and keeps nothing of it", async (t) => {
+  const files = { "a.parquet": Buffer.from("alpha") };
+  const { server, url } = await exportHost(files, (f) => ({ segments: [{ name: "a.parquet", sha256: sha(Buffer.from("other")) }] }));
+  t.after(() => server.close());
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "nuthatch-pm-")), "out");
+  const r = await run(publishedPkg(null), { NUTHATCH_PM_HOST: url }, ["pm", "export", "demo-market", "--out", out]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /refusing to keep it/);
+  assert.deepEqual(fs.readdirSync(out), []);
+});
+
+test("pm export refuses unsafe slugs and segment names", async (t) => {
+  const bad = await run(publishedPkg(null), {}, ["pm", "export", "../etc"]);
+  assert.equal(bad.code, 1);
+  assert.match(bad.stderr, /not a market slug/);
+  const { server, url } = await exportHost({}, () => ({ segments: [{ name: "../x.parquet", sha256: "0".repeat(64) }] }));
+  t.after(() => server.close());
+  const r = await run(publishedPkg(null), { NUTHATCH_PM_HOST: url }, ["pm", "export", "demo-market"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /unsafe or missing name/);
+});

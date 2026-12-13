@@ -26,6 +26,19 @@ glibc). Elsewhere, build from source.
 To check a binary's provenance as well as its checksum, see
 [docs/install.md](https://github.com/nuthatch-org/nuthatch/blob/main/docs/install.md).
 
+## Market export
+
+```sh
+npx -y nuthatch-indexer pm export <slug>
+```
+
+Downloads a market's sealed Parquet segments from the export host, checks each segment's SHA-256
+against the host's `manifest.json`, writes them to `./nuthatch-pm/<slug>/` (`--out DIR` to change
+it), then prints the row count, three sample queries and a feedback line. It needs no nuthatch
+binary, only node, and a segment that fails its digest is deleted, not kept. The host layout is
+`<host>/<slug>/manifest.json` plus each segment beside it; `NUTHATCH_PM_HOST` (or `--host`) points it
+at another host.
+
 ## Publishing
 
 The package version is the release version: `scripts/version-check.sh` and a unit test hold
