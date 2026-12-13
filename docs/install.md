@@ -154,3 +154,13 @@ digest carries a build provenance attestation:
 gh attestation verify oci://ghcr.io/nuthatch-org/nuthatch:<version> --repo nuthatch-org/nuthatch \
   --signer-workflow nuthatch-org/nuthatch/.github/workflows/release.yml --source-ref refs/tags/v<version>
 ```
+
+## Counting downloads that are not ours
+
+GitHub's per-asset `download_count` includes every fetch by our own CI and workers, and cannot be split
+by user-agent. Our scripts fetch release assets through `scripts/release-fetch.sh <role> <tag> ...`, which
+runs `gh release download` and appends a line to the file named by `NUTHATCH_INTERNAL_LEDGER` (a local
+file; nothing is sent anywhere). `scripts/release-downloads.sh`, run daily, snapshots the tarball total and
+appends `date, total_delta, ours, others` to `report.tsv` under `~/orchestra/leads/release-downloads`.
+`others` is an upper bound on strangers: a fetch that bypasses the wrapper lands in it. CI runners are
+ephemeral, so their ledger lines are only in the job log (`release-fetch: role=ci ...`) until a collector exists.
